@@ -39,6 +39,7 @@
   let names = [], absent = new Set(), history = [], rotation = 0, busy = false;
   let stats = {}; // picks per name; kept in memory, saved only when "Remember my list" is on
   let animation;
+  let restAngle = 0; // where the wheel will stop (radians); labels are oriented for that resting position
   const available = () => names.filter(name => !absent.has(name) && (!$('no-repeat').checked || !history.includes(name)));
 
   function parse(value) {
@@ -78,13 +79,15 @@
       ctx.fillStyle = entries.length ? slice.bg : emptyColor; ctx.fill();
       ctx.strokeStyle = lineColor; ctx.lineWidth = 4; ctx.stroke();
       if (entries.length) {
-        ctx.save(); ctx.translate(500, 500); ctx.rotate(start + step / 2);
-        ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = slice.ink;
+        // The pointer sits on the left. Slices that end up in the left half are flipped 180 degrees so no label rests upside down.
+        const mid = start + step / 2, flip = Math.cos(mid + restAngle) < -1e-9;
+        ctx.save(); ctx.translate(500, 500); ctx.rotate(flip ? mid + Math.PI : mid);
+        ctx.textAlign = flip ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = slice.ink;
         ctx.font = `700 ${total > 30 ? 30 : total > 16 ? 42 : total > 8 ? 56 : 66}px system-ui, sans-serif`;
         let label = entries[i];
         while (ctx.measureText(label).width > 340 && label.length > 1) label = label.slice(0, -1);
         if (label !== entries[i]) label = label.slice(0, -1) + '…';
-        ctx.fillText(label, 465, 0); ctx.restore();
+        ctx.fillText(label, flip ? -465 : 465, 0); ctx.restore();
       }
     }
   }
@@ -205,7 +208,7 @@
     if (history.length > 200) history.shift();
     busy = false;
     // Prepare the next pool after the winner popup closes.
-    render();
+    restAngle = 0; render();
     rotation = 0; canvas.style.transform = 'rotate(0deg)';
   }
 
@@ -216,9 +219,11 @@
     const rigged = rigIndex !== -1;
     const index = rigged ? rigIndex : randomIndex(entries.length);
     const name = entries[index];
+    // The pointer is on the left (270 degrees clockwise from the top), so the winning slice's centre must end up at 9 o'clock.
+    const target = 360 * 5 + (270 - (index + .5) * 360 / entries.length);
+    restAngle = target * Math.PI / 180;
     busy = true; render();
     $('result-label').textContent = 'A LITTLE SUSPENSE…'; $('result').textContent = 'Round and round';
-    const target = 360 * 5 + (360 - (index + .5) * 360 / entries.length);
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     animation = canvas.animate([{ transform: `rotate(${rotation}deg)` }, { transform: `rotate(${target}deg)` }], { duration: reduceMotion ? 0 : 3600, easing: 'cubic-bezier(.12,.65,.12,1)', fill: 'forwards' });
     animation.onfinish = () => {
